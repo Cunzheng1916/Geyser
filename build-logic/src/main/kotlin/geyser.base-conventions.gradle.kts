@@ -26,7 +26,14 @@ dependencies {
 }
 
 repositories {
-    // mavenLocal()
+    exclusiveContent {
+        forRepository {
+            mavenLocal()
+        }
+        filter {
+            includeGroup("com.netease.mc")
+        }
+    }
 
     mavenCentral()
 

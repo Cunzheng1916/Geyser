@@ -41,6 +41,8 @@ import org.geysermc.cumulus.response.SimpleFormResponse;
 import org.geysermc.cumulus.response.result.FormResponseResult;
 import org.geysermc.cumulus.response.result.ValidFormResponseResult;
 import org.geysermc.geyser.GeyserImpl;
+import org.geysermc.geyser.network.netease.auth.NeteaseLoginChain;
+import org.geysermc.geyser.network.netease.skin.NeteaseSkinUidCache;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.session.auth.AuthData;
 import org.geysermc.geyser.session.auth.BedrockClientData;
@@ -49,8 +51,10 @@ import org.geysermc.geyser.text.GeyserLocale;
 
 import javax.crypto.SecretKey;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PublicKey;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 
 public class LoginEncryptionUtils {
@@ -70,7 +74,9 @@ public class LoginEncryptionUtils {
                 return;
             }
 
-            ChainValidationResult result = EncryptionUtils.validatePayload(authPayload);
+            NeteaseLoginChain.Result login = NeteaseLoginChain.validate(
+                    authPayload, geyser.config().netease().onlineMode());
+            ChainValidationResult result = login.validation();
 
             geyser.getLogger().debug(String.format("Is player data signed? %s", result.signed()));
             if (!result.signed() && session.getGeyser().config().advanced().bedrock().validateBedrockLogin()) {
@@ -79,8 +85,8 @@ public class LoginEncryptionUtils {
             }
 
             // Should always be present, but hey, why not make it safe :D
-            Long rawIssuedAt = (Long) result.rawIdentityClaims().get("iat");
-            long issuedAt = rawIssuedAt != null ? rawIssuedAt : -1;
+            Object rawIssuedAt = result.rawIdentityClaims().get("iat");
+            long issuedAt = rawIssuedAt instanceof Number number ? number.longValue() : -1;
 
             if (authPayload instanceof TokenPayload tokenPayload) {
                 session.setToken(tokenPayload.getToken());
@@ -117,7 +123,12 @@ public class LoginEncryptionUtils {
                     return;
                 }
             }
-            session.setAuthData(new AuthData(extraData.displayName, extraData.identity, xuid, issuedAt, extraData.minecraftId));
+            UUID playerUuid = extraData.identity;
+            if (xuid == null || xuid.isEmpty()) {
+                playerUuid = UUID.nameUUIDFromBytes(extraData.displayName.getBytes(StandardCharsets.UTF_8));
+            }
+            NeteaseSkinUidCache.put(playerUuid, login.uid());
+            session.setAuthData(new AuthData(extraData.displayName, playerUuid, xuid == null ? "" : xuid, issuedAt, extraData.minecraftId));
 
             try {
                 startEncryptionHandshake(session, identityPublicKey);

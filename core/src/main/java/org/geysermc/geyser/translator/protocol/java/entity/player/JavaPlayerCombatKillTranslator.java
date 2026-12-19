@@ -25,25 +25,21 @@
 
 package org.geysermc.geyser.translator.protocol.java.entity.player;
 
+import org.geysermc.mcprotocollib.protocol.data.game.ClientCommand;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundPlayerCombatKillPacket;
-import org.cloudburstmc.protocol.bedrock.packet.DeathInfoPacket;
-import net.kyori.adventure.text.Component;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.ServerboundClientCommandPacket;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.geyser.translator.protocol.Translator;
-import org.geysermc.geyser.translator.text.MessageTranslator;
 
 @Translator(packet = ClientboundPlayerCombatKillPacket.class)
 public class JavaPlayerCombatKillTranslator extends PacketTranslator<ClientboundPlayerCombatKillPacket> {
 
     @Override
     public void translate(GeyserSession session, ClientboundPlayerCombatKillPacket packet) {
-        if (packet.getPlayerId() == session.getPlayerEntity().getEntityId()) {
-            Component deathMessage = packet.getMessage();
-            // TODO - could inject score in, but as of 1.19.10 newlines don't center and start at the left of the first text
-            DeathInfoPacket deathInfoPacket = new DeathInfoPacket();
-            deathInfoPacket.setCauseAttackName(MessageTranslator.convertMessage(deathMessage, session.locale()));
-            session.sendUpstreamPacket(deathInfoPacket);
+        if (packet.getPlayerId() == session.getPlayerEntity().getEntityId()
+            && session.requestDeathRespawn()) {
+            session.sendDownstreamGamePacket(new ServerboundClientCommandPacket(ClientCommand.RESPAWN));
         }
     }
 }

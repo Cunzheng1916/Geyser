@@ -99,6 +99,9 @@ public interface GeyserConfig {
     @Comment("Advanced configuration options. These usually do not need modifications.")
     AdvancedConfig advanced();
 
+    @Comment("Netease-specific configuration options")
+    NeteaseConfig netease();
+
     @Comment("""
             bStats is a stat tracker that is entirely anonymous and tracks only basic information
             about Geyser, such as how many people are online, how many servers are using Geyser,
@@ -324,6 +327,10 @@ public interface GeyserConfig {
         @DefaultBoolean(true)
         boolean forceResourcePacks();
 
+        @Comment("Whether to send NetEase AttackCDShow RPC packets for attack cooldown.")
+        @DefaultBoolean(false)
+        boolean neteaseAttackCooldown();
+
         @Comment("""
             Whether to automatically serve a resource pack that is required for some Geyser features to all connecting Bedrock players.
             If enabled, force-resource-packs will be enabled.""")
@@ -495,5 +502,57 @@ public interface GeyserConfig {
 
         @Comment("Advanced networking options for Geyser's Bedrock listener")
         AdvancedBedrockConfig bedrock();
+    }
+
+    @ConfigSerializable
+    interface OptionalPacksConfig {
+        @DefaultBoolean(false)
+        boolean enableOptionalPacks();
+
+        @DefaultString("")
+        String mysqlUrl();
+
+        @DefaultString("")
+        String mysqlUser();
+
+        @DefaultString("")
+        String mysqlPass();
+    }
+
+    @ConfigSerializable
+    interface RedisConfig {
+        @DefaultString("")
+        String url();
+
+        @DefaultNumeric(6379)
+        int port();
+
+        @DefaultString("")
+        String password();
+    }
+
+    @ConfigSerializable
+    interface NeteaseConfig {
+        @Comment("Whether to require Netease online mode authentication.")
+        @DefaultBoolean(false)
+        boolean onlineMode();
+
+        @Comment("Whether PC clients are allowed.")
+        @DefaultBoolean(false)
+        boolean allowedPc();
+
+        @Comment("Whether custom Bedrock geometry should be accepted.")
+        @DefaultBoolean(false)
+        boolean allowCustomGeometry();
+
+        @Comment("Whether to merge NetEase encrypted packs from packs/Encryption.")
+        @DefaultBoolean(false)
+        boolean useEncryptedPackDirectories();
+
+        @Comment("Optional resource pack settings")
+        OptionalPacksConfig optionalPacks();
+
+        @Comment("Redis settings")
+        RedisConfig redis();
     }
 }

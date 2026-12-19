@@ -36,6 +36,8 @@ import org.cloudburstmc.protocol.bedrock.codec.v975.Bedrock_v975;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.geysermc.geyser.api.util.MinecraftVersion;
 import org.geysermc.geyser.impl.MinecraftVersionImpl;
+import org.geysermc.geyser.network.netease.NeteaseCodecProcessor;
+import org.geysermc.geyser.network.netease.codec.NeteaseCodec_v898;
 import org.geysermc.mcprotocollib.protocol.codec.MinecraftCodec;
 import org.geysermc.mcprotocollib.protocol.codec.PacketCodec;
 
@@ -82,7 +84,7 @@ public final class GameProtocol {
 
     static {
         // Strict ordering
-        register(Bedrock_v898.CODEC, "1.21.130", "1.21.131", "1.21.132");
+        registerNetease(NeteaseCodec_v898.CODEC, "网易3.10");
         register(Bedrock_v924.CODEC, "26.0", "26.1", "26.2", "26.3");
         register(Bedrock_v944.CODEC, "26.10");
         register(Bedrock_v975.CODEC, "26.20");
@@ -101,8 +103,14 @@ public final class GameProtocol {
      */
     private static void register(BedrockCodec codec, String... minecraftVersions) {
         // modify packet serializers to better fit our use
-        codec = CodecProcessor.processCodec(codec);
+        registerProcessed(CodecProcessor.processCodec(codec), minecraftVersions);
+    }
 
+    private static void registerNetease(BedrockCodec codec, String... minecraftVersions) {
+        registerProcessed(NeteaseCodecProcessor.processCodec(CodecProcessor.processCodec(codec)), minecraftVersions);
+    }
+
+    private static void registerProcessed(BedrockCodec codec, String... minecraftVersions) {
         SUPPORTED_BEDROCK_CODECS.add(codec);
         SUPPORTED_BEDROCK_PROTOCOLS.add(codec.getProtocolVersion());
 

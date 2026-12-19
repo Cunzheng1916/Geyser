@@ -59,6 +59,7 @@ import org.geysermc.geyser.entity.vehicle.ClientVehicle;
 import org.geysermc.geyser.item.Items;
 import org.geysermc.geyser.item.type.Item;
 import org.geysermc.geyser.level.physics.BoundingBox;
+import org.geysermc.geyser.network.netease.NeteaseEntityTagParser;
 import org.geysermc.geyser.scoreboard.Team;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.text.MessageTranslator;
@@ -137,6 +138,8 @@ public class Entity implements GeyserEntity {
     protected @Nullable String customName = null;
     @Setter(AccessLevel.NONE)
     protected boolean silent = false;
+    @Setter(AccessLevel.NONE)
+    protected @Nullable String customEntityIdentifier = null;
     /* Metadata end */
 
     protected List<Entity> passengers = Collections.emptyList();
@@ -204,8 +207,12 @@ public class Entity implements GeyserEntity {
     }
 
     public void spawnEntity() {
+        spawnEntity(this.customEntityIdentifier != null ? this.customEntityIdentifier : definition.identifier());
+    }
+
+    public void spawnEntity(String identifier) {
         AddEntityPacket addEntityPacket = new AddEntityPacket();
-        addEntityPacket.setIdentifier(definition.identifier());
+        addEntityPacket.setIdentifier(identifier);
         addEntityPacket.setRuntimeEntityId(geyserId);
         addEntityPacket.setUniqueEntityId(geyserId);
         addEntityPacket.setPosition(bedrockPosition());
@@ -543,6 +550,21 @@ public class Entity implements GeyserEntity {
 
         if (nametag == null) {
             nametag = "";
+        }
+        NeteaseEntityTagParser.ParsedTag parsedTag = NeteaseEntityTagParser.parse(nametag);
+        nametag = parsedTag.cleanName();
+        if (parsedTag.hasCustomScale()) {
+            dirtyMetadata.put(EntityDataTypes.SCALE, parsedTag.customScale());
+        }
+        if (parsedTag.hasCustomEntity()) {
+            String customId = parsedTag.customEntityIdentifier();
+            if (this.customEntityIdentifier == null || !this.customEntityIdentifier.equals(customId)) {
+                this.customEntityIdentifier = customId;
+                if (this.valid) {
+                    despawnEntity();
+                    spawnEntity(customId);
+                }
+            }
         }
         boolean changed = !Objects.equals(this.nametag, nametag);
         this.nametag = nametag;

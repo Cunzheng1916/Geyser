@@ -33,7 +33,9 @@ import org.geysermc.geyser.entity.type.player.SessionPlayerEntity;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.geyser.translator.protocol.Translator;
+import org.geysermc.mcprotocollib.protocol.data.game.ClientCommand;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.ServerboundClientCommandPacket;
 
 import java.util.List;
 
@@ -45,7 +47,12 @@ public class JavaSetHealthTranslator extends PacketTranslator<ClientboundSetHeal
         SessionPlayerEntity entity = session.getPlayerEntity();
 
         float oldHealth = entity.getHealth();
+        if (oldHealth > 0f && packet.getHealth() <= 0f && session.requestDeathRespawn()) {
+            session.sendDownstreamGamePacket(new ServerboundClientCommandPacket(ClientCommand.RESPAWN));
+        }
+
         if (oldHealth <= 0f && Math.ceil(packet.getHealth()) > 0f) {
+            session.clearDeathRespawnRequest();
             // Needed as of 1.18.30 (tested with a totem of undying on SPIGOT 1.12.2
             // This shouldn't be triggered on a proper respawn because JavaSetHealthTranslator sets the health back to 20
             // https://github.com/GeyserMC/Geyser/issues/2957

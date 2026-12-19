@@ -95,7 +95,7 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
 
         if (!Files.exists(directory)) {
             try {
-                Files.createDirectory(directory);
+                Files.createDirectories(directory);
             } catch (IOException e) {
                 GeyserImpl.getInstance().getLogger().error("Could not create packs directory", e);
             }
@@ -112,6 +112,13 @@ public class ResourcePackLoader implements RegistryLoader<Path, Map<UUID, Resour
             // from our own resource pack directory. External projects may have
             // resource packs located at different locations.
             resourcePacks = new ArrayList<>();
+        }
+
+        if (GeyserImpl.getInstance().config().netease().useEncryptedPackDirectories()) {
+            resourcePacks = NeteaseEncryptedPackLoader.merge(resourcePacks,
+                    directory.getParent().resolve("Encryption"),
+                    GeyserImpl.getInstance().getBootstrap().getConfigFolder().resolve("cache/netease_encrypted_packs"),
+                    NeteaseEncryptedPackLoader.PackType.RESOURCE, GeyserImpl.getInstance().getLogger());
         }
 
         // Add custom skull pack

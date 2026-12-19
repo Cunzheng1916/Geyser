@@ -33,14 +33,22 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
+import org.cloudburstmc.protocol.bedrock.netty.codec.compression.CompressionCodec;
+import org.cloudburstmc.protocol.bedrock.netty.codec.compression.CompressionStrategy;
+import org.cloudburstmc.protocol.bedrock.netty.codec.compression.SimpleCompressionStrategy;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
+import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec_v3;
 import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockServerInitializer;
 import org.geysermc.geyser.GeyserImpl;
+import org.geysermc.geyser.network.netease.codec.NeteaseCompression;
 import org.geysermc.geyser.session.GeyserSession;
 
 import java.net.InetSocketAddress;
 
 public class GeyserServerInitializer extends BedrockServerInitializer {
+    private static final CompressionStrategy INITIAL_NETEASE_COMPRESSION =
+            new SimpleCompressionStrategy(new NeteaseCompression(false, 7));
+
     private final GeyserImpl geyser;
     private final boolean rakCookiesEnabled;
     // There is a constructor that doesn't require inputting threads, but older Netty versions don't have it
@@ -55,9 +63,17 @@ public class GeyserServerInitializer extends BedrockServerInitializer {
     @Override
     protected void preInitChannel(Channel channel) throws Exception {
         if (!rakCookiesEnabled) {
-            channel.setOption(RakChannelOption.RAK_PROTOCOL_VERSION, 11);
+            channel.setOption(RakChannelOption.RAK_PROTOCOL_VERSION, 8);
         }
         super.preInitChannel(channel);
+        channel.pipeline().replace(CompressionCodec.NAME, CompressionCodec.NAME,
+                new CompressionCodec(INITIAL_NETEASE_COMPRESSION, false));
+    }
+
+    @Override
+    protected void initPacketCodec(Channel channel) {
+        // NetEase uses RakNet 8 with the merged and VarInt packet header format.
+        channel.pipeline().addLast(BedrockPacketCodec.NAME, new BedrockPacketCodec_v3());
     }
 
     @Override

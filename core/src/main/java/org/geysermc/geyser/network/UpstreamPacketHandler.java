@@ -60,7 +60,12 @@ import org.geysermc.geyser.api.pack.PackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
 import org.geysermc.geyser.api.pack.ResourcePackManifest;
 import org.geysermc.geyser.api.pack.option.ResourcePackOption;
+import org.geysermc.geyser.event.type.SessionLoadBehaviorPacksEventImpl;
+import org.geysermc.geyser.event.type.SessionLoadOptionalResourcePacksEventImpl;
 import org.geysermc.geyser.event.type.SessionLoadResourcePacksEventImpl;
+import org.geysermc.geyser.network.netease.codec.NeteaseCompression;
+import org.geysermc.geyser.network.netease.packet.NeteasePacketHandler;
+import org.geysermc.geyser.network.netease.packet.NeteasePythonRpcPacket;
 import org.geysermc.geyser.pack.GeyserResourcePack;
 import org.geysermc.geyser.pack.ResourcePackHolder;
 import org.geysermc.geyser.pack.url.GeyserUrlPackCodec;
@@ -79,14 +84,16 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Deque;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 
-public class UpstreamPacketHandler extends LoggingPacketHandler {
+public class UpstreamPacketHandler extends LoggingPacketHandler implements NeteasePacketHandler {
 
     private boolean networkSettingsRequested = false;
     private boolean receivedLoginPacket = false;
@@ -98,13 +105,14 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
     private final Queue<ResourcePackChunkRequestPacket> chunkRequestQueue = new ConcurrentLinkedQueue<>();
     private boolean currentlySendingChunks = false;
     private SessionLoadResourcePacksEventImpl resourcePackLoadEvent;
+    private SessionLoadOptionalResourcePacksEventImpl optionalResourcePacksEvent;
+    private SessionLoadBehaviorPacksEventImpl behaviorPackLoadEvent;
 
     public UpstreamPacketHandler(GeyserImpl geyser, GeyserSession session) {
         super(geyser, session);
 
-        ZlibCompression compression = new ZlibCompression(Zlib.RAW);
-        compression.setLevel(this.geyser.config().advanced().bedrock().compressionLevel());
-        this.compressionStrategy = new SimpleCompressionStrategy(compression);
+        this.compressionStrategy = new SimpleCompressionStrategy(new NeteaseCompression(true,
+                this.geyser.config().advanced().bedrock().compressionLevel()));
     }
 
     private PacketSignal translateAndDefault(BedrockPacket packet) {
@@ -181,6 +189,11 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
     }
 
     @Override
+    public PacketSignal handle(NeteasePythonRpcPacket packet) {
+        return translateAndDefault(packet);
+    }
+
+    @Override
     public PacketSignal handle(LoginPacket loginPacket) {
         if (geyser.isShuttingDown() || geyser.isReloading()) {
             // Don't allow new players in if we're no longer operating
@@ -241,6 +254,40 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
 
         ResourcePacksInfoPacket resourcePacksInfo = new ResourcePacksInfoPacket();
         resourcePacksInfo.getResourcePackInfos().addAll(this.resourcePackLoadEvent.infoPacketEntries());
+
+        if (geyser.config().netease().optionalPacks().enableOptionalPacks()) {
+            this.optionalResourcePacksEvent = new SessionLoadOptionalResourcePacksEventImpl(session);
+            String packs = geyser.getNeteaseStorage().getPlayerOptionalPackIds(session.getAuthData().uuid());
+            if (packs != null && !packs.isBlank()) {
+                Map<UUID, ResourcePackHolder> optionalPackMap = Registries.OPTIONAL_RESOURCE_PACKS.get();
+                Map<Integer, String> idToUuid = geyser.getNeteaseStorage().getOptionalPacks();
+                for (String rawPackId : packs.split(",")) {
+                    try {
+                        String uuidStr = idToUuid.get(Integer.valueOf(rawPackId.trim()));
+                        if (uuidStr != null) {
+                            UUID packUuid = UUID.fromString(uuidStr);
+                            if (optionalPackMap.containsKey(packUuid)) {
+                                this.optionalResourcePacksEvent.getPacks().put(packUuid, optionalPackMap.get(packUuid));
+                            }
+                        }
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+            this.geyser.eventBus().fireEventElseKick(this.optionalResourcePacksEvent, session);
+            if (session.isClosed()) {
+                return PacketSignal.HANDLED;
+            }
+            resourcePacksInfo.getResourcePackInfos().addAll(this.optionalResourcePacksEvent.infoPacketEntries());
+        }
+
+        this.behaviorPackLoadEvent = new SessionLoadBehaviorPacksEventImpl(session);
+        this.geyser.eventBus().fireEventElseKick(this.behaviorPackLoadEvent, session);
+        if (session.isClosed()) {
+            return PacketSignal.HANDLED;
+        }
+        resourcePacksInfo.getResourcePackInfos().addAll(this.behaviorPackLoadEvent.infoPacketEntries());
+
         resourcePacksInfo.setVibrantVisualsForceDisabled(!session.isAllowVibrantVisuals());
 
         resourcePacksInfo.setForcedToAccept(GeyserImpl.getInstance().config().gameplay().forceResourcePacks() ||
@@ -280,7 +327,10 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
             case SEND_PACKS -> {
                 // Bedrock clients can send empty "send_packs" responses, in which case we shouldn't send anything back
                 if (!packet.getPackIds().isEmpty()) {
-                    packsToSend.addAll(packet.getPackIds());
+                    // Keep the client's order within each category, but download regular packs before optional and behavior packs.
+                    packsToSend.addAll(packet.getPackIds().stream()
+                        .sorted(Comparator.comparingInt(this::resourcePackDownloadOrder))
+                        .toList());
                     sendPackDataInfo(packsToSend.pop());
                     return PacketSignal.HANDLED;
                 }
@@ -288,9 +338,15 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
             case HAVE_ALL_PACKS -> {
                 ResourcePackStackPacket stackPacket = new ResourcePackStackPacket();
                 stackPacket.setExperimentsPreviouslyToggled(false);
-                stackPacket.setForcedToAccept(false); // Leaving this as false allows the player to choose to download or not
+                stackPacket.setForcedToAccept(true);
                 stackPacket.setGameVersion(session.getClientData().getGameVersion());
                 stackPacket.getResourcePacks().addAll(this.resourcePackLoadEvent.orderedPacks());
+                if (this.optionalResourcePacksEvent != null) {
+                    stackPacket.getResourcePacks().addAll(this.optionalResourcePacksEvent.orderedPacks());
+                }
+                if (this.behaviorPackLoadEvent != null) {
+                    stackPacket.getBehaviorPacks().addAll(this.behaviorPackLoadEvent.orderedPacks());
+                }
 
                 session.sendUpstreamPacket(stackPacket);
             }
@@ -372,7 +428,7 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
             return;
         }
 
-        ResourcePackHolder holder = this.resourcePackLoadEvent.getPacks().get(packet.getPackId());
+        ResourcePackHolder holder = findPackHolder(packet.getPackId());
         if (holder == null) {
             GeyserImpl.getInstance().getLogger().debug("Client %s tried to request pack id %s not sent to it!",
                 session.bedrockUsername(), packet.getPackId());
@@ -432,6 +488,42 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
         }
     }
 
+    private int resourcePackDownloadOrder(String id) {
+        String[] packId = id.split("_");
+        if (packId.length < 2) {
+            return 3;
+        }
+
+        UUID uuid;
+        try {
+            uuid = UUID.fromString(packId[0]);
+        } catch (IllegalArgumentException e) {
+            return 3;
+        }
+
+        if (this.behaviorPackLoadEvent != null && this.behaviorPackLoadEvent.getPacks().containsKey(uuid)) {
+            return 2;
+        }
+        if (this.optionalResourcePacksEvent != null && this.optionalResourcePacksEvent.getPacks().containsKey(uuid)) {
+            return 1;
+        }
+        if (this.resourcePackLoadEvent.getPacks().containsKey(uuid)) {
+            return 0;
+        }
+        return 3;
+    }
+
+    private ResourcePackHolder findPackHolder(UUID packId) {
+        ResourcePackHolder holder = this.resourcePackLoadEvent.getPacks().get(packId);
+        if (holder == null && this.optionalResourcePacksEvent != null) {
+            holder = this.optionalResourcePacksEvent.getPacks().get(packId);
+        }
+        if (holder == null && this.behaviorPackLoadEvent != null) {
+            holder = this.behaviorPackLoadEvent.getPacks().get(packId);
+        }
+        return holder;
+    }
+
     private void sendPackDataInfo(String id) {
         ResourcePackDataInfoPacket data = new ResourcePackDataInfoPacket();
         String[] packID = id.split("_");
@@ -453,7 +545,20 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
             return;
         }
 
-        ResourcePackHolder holder = this.resourcePackLoadEvent.getPacks().get(packId);
+        ResourcePackHolder holder = null;
+        if (this.resourcePackLoadEvent.getPacks().containsKey(packId)) {
+            holder = this.resourcePackLoadEvent.getPacks().get(packId);
+            data.setType(ResourcePackType.RESOURCES);
+        }
+        if (this.optionalResourcePacksEvent != null && this.optionalResourcePacksEvent.getPacks().containsKey(packId)) {
+            holder = this.optionalResourcePacksEvent.getPacks().get(packId);
+            data.setType(ResourcePackType.RESOURCES);
+        }
+        if (this.behaviorPackLoadEvent != null && this.behaviorPackLoadEvent.getPacks().containsKey(packId)) {
+            holder = this.behaviorPackLoadEvent.getPacks().get(packId);
+            data.setType(ResourcePackType.DATA_ADD_ON);
+        }
+
         if (holder == null) {
             GeyserImpl.getInstance().getLogger().debug("Client %s tried to request pack id %s not sent to it!",
                 session.bedrockUsername(), id);
@@ -473,7 +578,6 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
         data.setHash(codec.sha256());
         data.setPackVersion(packID[1]);
         data.setPremium(false);
-        data.setType(ResourcePackType.RESOURCES);
 
         session.sendUpstreamPacket(data);
     }

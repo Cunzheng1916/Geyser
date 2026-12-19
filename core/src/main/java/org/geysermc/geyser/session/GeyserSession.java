@@ -151,6 +151,7 @@ import org.geysermc.geyser.inventory.PlayerInventory;
 import org.geysermc.geyser.inventory.recipe.GeyserRecipe;
 import org.geysermc.geyser.inventory.recipe.GeyserSmithingRecipe;
 import org.geysermc.geyser.inventory.recipe.GeyserStonecutterData;
+import org.geysermc.geyser.inventory.recipe.RecipeUtil;
 import org.geysermc.geyser.item.Items;
 import org.geysermc.geyser.item.type.BlockItem;
 import org.geysermc.geyser.level.BedrockDimension;
@@ -530,6 +531,7 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource {
     @Setter
     private Pair<CraftingRecipeData, GeyserRecipe> lastCreatedRecipe = null; // TODO try to prevent sending duplicate recipes
     private final AtomicInteger lastRecipeNetId;
+    private boolean deathRespawnRequested = false;
 
     /**
      * Saves a list of all stonecutter recipes, for use in a stonecutter inventory.
@@ -833,12 +835,25 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource {
         this.inventoryHolder = null;
         this.craftingRecipes = new Int2ObjectOpenHashMap<>();
         this.javaToBedrockRecipeIds = new Int2ObjectOpenHashMap<>();
-        this.lastRecipeNetId = new AtomicInteger(InventoryUtils.LAST_RECIPE_NET_ID + 1);
+        // Ensure RecipeUtil.CARTOGRAPHY_RECIPES initializes InventoryUtils.LAST_RECIPE_NET_ID before reading it
+        this.lastRecipeNetId = new AtomicInteger(Math.max(InventoryUtils.LAST_RECIPE_NET_ID, RecipeUtil.CARTOGRAPHY_RECIPES.size()) + 1);
 
         this.spawned = false;
         this.loggedIn = false;
 
         this.remoteServer = geyser.defaultRemoteServer();
+    }
+
+    public boolean requestDeathRespawn() {
+        if (this.deathRespawnRequested) {
+            return false;
+        }
+        this.deathRespawnRequested = true;
+        return true;
+    }
+
+    public void clearDeathRespawnRequest() {
+        this.deathRespawnRequested = false;
     }
 
     /**

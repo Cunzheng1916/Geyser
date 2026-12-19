@@ -51,6 +51,10 @@ public final class RegistryLoaders {
      */
     public static final ResourcePackLoader RESOURCE_PACKS = new ResourcePackLoader();
 
+    public static final OptionalResourcePackLoader OPTIONAL_RESOURCE_PACKS = new OptionalResourcePackLoader();
+
+    public static final BehaviorPackLoader BEHAVIOR_PACKS = new BehaviorPackLoader();
+
     public static final UtilMappings.Loader<List<Key>> UTIL_MAPPINGS_KEYS = new UtilMappings.Loader<>();
 
     /**

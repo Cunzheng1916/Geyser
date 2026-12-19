@@ -68,6 +68,7 @@ import org.geysermc.geyser.api.event.lifecycle.GeyserShutdownEvent;
 import org.geysermc.geyser.api.network.AuthType;
 import org.geysermc.geyser.api.network.BedrockListener;
 import org.geysermc.geyser.api.network.RemoteServer;
+import org.geysermc.geyser.api.pack.PathPackCodec;
 import org.geysermc.geyser.api.util.MinecraftVersion;
 import org.geysermc.geyser.api.util.PlatformType;
 import org.geysermc.geyser.command.CommandRegistry;
@@ -82,10 +83,15 @@ import org.geysermc.geyser.impl.MinecraftVersionImpl;
 import org.geysermc.geyser.level.BedrockDimension;
 import org.geysermc.geyser.level.WorldManager;
 import org.geysermc.geyser.network.GameProtocol;
+import org.geysermc.geyser.network.netease.storage.NeteaseStorageService;
 import org.geysermc.geyser.network.netty.GeyserServer;
+import org.geysermc.geyser.pack.url.GeyserUrlPackCodec;
 import org.geysermc.geyser.ping.GeyserLegacyPingPassthrough;
 import org.geysermc.geyser.registry.BlockRegistries;
 import org.geysermc.geyser.registry.Registries;
+import org.geysermc.geyser.registry.loader.BehaviorPackLoader;
+import org.geysermc.geyser.registry.loader.NeteaseEncryptedPackLoader;
+import org.geysermc.geyser.registry.loader.OptionalResourcePackLoader;
 import org.geysermc.geyser.registry.loader.ResourcePackLoader;
 import org.geysermc.geyser.registry.provider.ProviderSupplier;
 import org.geysermc.geyser.scoreboard.ScoreboardUpdater;
@@ -121,6 +127,7 @@ import java.security.Key;
 import java.text.DecimalFormat;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -299,6 +306,9 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         VersionCheckUtils.checkForOutdatedJava(logger);
     }
 
+    @Getter
+    private final NeteaseStorageService neteaseStorage = new NeteaseStorageService();
+
     private void startInstance() {
         this.scheduledThread = Executors.newSingleThreadScheduledExecutor(new DefaultThreadFactory("Geyser Scheduled Thread"));
 
@@ -317,6 +327,36 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         SkinProvider.registerCacheImageTask(this);
 
         Registries.RESOURCE_PACKS.load();
+        Registries.OPTIONAL_RESOURCE_PACKS.load();
+        Registries.BEHAVIOR_PACKS.load();
+        if (!isReloading && sessionManager.size() == 0 && config.netease().useEncryptedPackDirectories()) {
+            var activePackPaths = new HashSet<Path>();
+            for (var packs : List.of(Registries.RESOURCE_PACKS.get(), Registries.OPTIONAL_RESOURCE_PACKS.get(),
+                    Registries.BEHAVIOR_PACKS.get())) {
+                for (var holder : packs.values()) {
+                    var codec = holder.codec();
+                    PathPackCodec pathCodec = codec instanceof PathPackCodec local ? local
+                            : codec instanceof GeyserUrlPackCodec remote ? remote.getFallback() : null;
+                    if (pathCodec != null) {
+                        activePackPaths.add(pathCodec.path());
+                    }
+                }
+            }
+            NeteaseEncryptedPackLoader.cleanupUnused(
+                    bootstrap.getConfigFolder().resolve("cache/netease_encrypted_packs"), activePackPaths, logger);
+        }
+        if (config.netease().optionalPacks().enableOptionalPacks()) {
+            neteaseStorage.initOptionalPacksDatabase(
+                    config.netease().optionalPacks().mysqlUrl(),
+                    config.netease().optionalPacks().mysqlUser(),
+                    config.netease().optionalPacks().mysqlPass(),
+                    logger::info, logger::warning);
+        }
+        neteaseStorage.initRedis(
+                config.netease().redis().url(),
+                config.netease().redis().port(),
+                config.netease().redis().password(),
+                logger::warning);
 
         // Warnings to users who enable options that they might not need.
         if (config.advanced().bedrock().useHaproxyProtocol()) {
@@ -598,6 +638,9 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
         }
 
         ResourcePackLoader.clear();
+        OptionalResourcePackLoader.clear();
+        BehaviorPackLoader.clear();
+        neteaseStorage.shutdown();
         CodeOfConductManager.trySave();
 
         this.setEnabled(false);
@@ -689,7 +732,15 @@ public class GeyserImpl implements GeyserApi, EventRegistrar {
     @Override
     @NonNull
     public Path packDirectory() {
-        return bootstrap.getConfigFolder().resolve("packs");
+        return bootstrap.getConfigFolder().resolve("packs/ResourcePacks");
+    }
+
+    public Path optionalResourcePackDirectory() {
+        return bootstrap.getConfigFolder().resolve("packs/OptionalResourcePacks");
+    }
+
+    public Path behaviorPackDirectory() {
+        return bootstrap.getConfigFolder().resolve("packs/BehaviorPacks");
     }
 
     @Override
