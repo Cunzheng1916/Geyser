@@ -24,7 +24,7 @@ package org.geysermc.geyser.translator.protocol.bedrock;
 
 import net.kyori.adventure.key.Key;
 import org.geysermc.floodgate.pluginmessage.PluginMessageChannels;
-import org.geysermc.geyser.network.netease.packet.NeteasePythonRpcPacket;
+import org.geysermc.geyser.netease.packet.NeteasePythonRpcPacket;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.geyser.translator.protocol.Translator;

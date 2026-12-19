@@ -32,11 +32,13 @@ import org.cloudburstmc.protocol.bedrock.codec.v361.serializer.ClientCacheStatus
 import org.cloudburstmc.protocol.bedrock.packet.ClientCacheBlobStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ClientCacheStatusPacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
-import org.geysermc.geyser.network.netease.NeteaseCodecProcessor;
-import org.geysermc.geyser.network.netease.codec.NeteaseCodec_v819;
-import org.geysermc.geyser.network.netease.codec.NeteaseCodec_v860;
-import org.geysermc.geyser.network.netease.codec.NeteaseCodec_v898;
+import org.geysermc.geyser.netease.NeteaseCodecProcessor;
+import org.geysermc.geyser.netease.codec.NeteaseCodec_v819;
+import org.geysermc.geyser.netease.codec.NeteaseCodec_v860;
+import org.geysermc.geyser.netease.codec.NeteaseCodec_v898;
 import java.util.List;
+
+import org.geysermc.geyser.netease.codec.serializer.NeteaseClientCacheBlobStatusSerializer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

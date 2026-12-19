@@ -83,7 +83,7 @@ import org.geysermc.geyser.impl.MinecraftVersionImpl;
 import org.geysermc.geyser.level.BedrockDimension;
 import org.geysermc.geyser.level.WorldManager;
 import org.geysermc.geyser.network.GameProtocol;
-import org.geysermc.geyser.network.netease.storage.NeteaseStorageService;
+import org.geysermc.geyser.netease.storage.NeteaseStorageService;
 import org.geysermc.geyser.network.netty.GeyserServer;
 import org.geysermc.geyser.pack.url.GeyserUrlPackCodec;
 import org.geysermc.geyser.ping.GeyserLegacyPingPassthrough;

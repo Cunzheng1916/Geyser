@@ -31,8 +31,8 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.geysermc.api.util.BedrockPlatform;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.entity.type.player.AvatarEntity;
-import org.geysermc.geyser.network.netease.packet.NeteaseConfirmSkinPacket;
-import org.geysermc.geyser.network.netease.skin.NeteaseSkinUidCache;
+import org.geysermc.geyser.netease.packet.NeteaseConfirmSkinPacket;
+import org.geysermc.geyser.netease.skin.NeteaseSkinUidCache;
 import org.geysermc.geyser.session.GeyserSession;
 
 import java.awt.*;

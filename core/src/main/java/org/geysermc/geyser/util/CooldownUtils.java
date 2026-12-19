@@ -27,7 +27,7 @@ package org.geysermc.geyser.util;
 
 import lombok.Getter;
 import org.cloudburstmc.protocol.bedrock.packet.SetTitlePacket;
-import org.geysermc.geyser.network.netease.NeteaseAttackCooldown;
+import org.geysermc.geyser.netease.NeteaseAttackCooldown;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.text.ChatColor;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;

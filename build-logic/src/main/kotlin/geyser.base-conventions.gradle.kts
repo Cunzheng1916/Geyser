@@ -26,15 +26,6 @@ dependencies {
 }
 
 repositories {
-    exclusiveContent {
-        forRepository {
-            mavenLocal()
-        }
-        filter {
-            includeGroup("com.netease.mc")
-        }
-    }
-
     mavenCentral()
 
     // Floodgate, Cumulus etc.

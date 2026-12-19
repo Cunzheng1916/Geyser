@@ -40,7 +40,7 @@ import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
 import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec_v3;
 import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockServerInitializer;
 import org.geysermc.geyser.GeyserImpl;
-import org.geysermc.geyser.network.netease.codec.NeteaseCompression;
+import org.geysermc.geyser.netease.codec.NeteaseCompression;
 import org.geysermc.geyser.session.GeyserSession;
 
 import java.net.InetSocketAddress;
