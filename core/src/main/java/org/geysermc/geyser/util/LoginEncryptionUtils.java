@@ -42,7 +42,6 @@ import org.geysermc.cumulus.response.result.FormResponseResult;
 import org.geysermc.cumulus.response.result.ValidFormResponseResult;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.netease.auth.NeteaseLoginChain;
-import org.geysermc.geyser.netease.skin.NeteaseSkinUidCache;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.session.auth.AuthData;
 import org.geysermc.geyser.session.auth.BedrockClientData;
@@ -127,7 +126,7 @@ public class LoginEncryptionUtils {
             if (xuid == null || xuid.isEmpty()) {
                 playerUuid = UUID.nameUUIDFromBytes(extraData.displayName.getBytes(StandardCharsets.UTF_8));
             }
-            NeteaseSkinUidCache.put(playerUuid, login.uid());
+            session.setNeteaseSkinUid(login.uid());
             session.setAuthData(new AuthData(extraData.displayName, playerUuid, xuid == null ? "" : xuid, issuedAt, extraData.minecraftId));
 
             try {

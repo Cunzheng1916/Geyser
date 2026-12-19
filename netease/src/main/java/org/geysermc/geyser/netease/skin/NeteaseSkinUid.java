@@ -26,21 +26,9 @@
 package org.geysermc.geyser.netease.skin;
 
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
-public final class NeteaseSkinUidCache {
-    private static final ConcurrentMap<UUID, Long> UIDS = new ConcurrentHashMap<>();
-
-    public static void put(UUID uuid, long uid) {
-        UIDS.put(uuid, normalize(uuid, uid));
-    }
-
-    public static long get(UUID uuid) {
-        return UIDS.computeIfAbsent(uuid, key -> normalize(key, 0));
-    }
-
-    private static long normalize(UUID uuid, long uid) {
+public final class NeteaseSkinUid {
+    public static long resolve(UUID uuid, long uid) {
         if (uid > 0) {
             return uid;
         }
@@ -48,6 +36,6 @@ public final class NeteaseSkinUidCache {
         return hash == Integer.MIN_VALUE ? Integer.MAX_VALUE : Math.abs(hash);
     }
 
-    private NeteaseSkinUidCache() {
+    private NeteaseSkinUid() {
     }
 }
