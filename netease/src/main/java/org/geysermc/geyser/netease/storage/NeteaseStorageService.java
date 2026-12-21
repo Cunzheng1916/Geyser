@@ -38,6 +38,11 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 public final class NeteaseStorageService {
@@ -46,6 +51,7 @@ public final class NeteaseStorageService {
     private final Map<Integer, String> optionalPacks = new ConcurrentHashMap<>();
     private volatile @Nullable HikariDataSource dataSource;
     private volatile @Nullable JedisPool jedisPool;
+    private volatile @Nullable UoaWriter uoaWriter;
 
     public void initOptionalPacksDatabase(String jdbcUrl, String user, String password,
                                           Consumer<String> infoLogger, Consumer<String> warnLogger) {
@@ -102,6 +108,7 @@ public final class NeteaseStorageService {
             } else {
                 this.jedisPool = new JedisPool(config, host, port, timeout, password);
             }
+            uoaWriter = new UoaWriter(jedisPool, warnLogger);
         } catch (Exception e) {
             warnLogger.accept("Redis 连接池初始化失败: " + e.getMessage());
         }
@@ -134,7 +141,77 @@ public final class NeteaseStorageService {
         closeDataSource();
     }
 
+    static final class UoaWriter implements AutoCloseable {
+        private final JedisPool pool;
+        private final Consumer<String> warnLogger;
+        private final AtomicLong nextWarning = new AtomicLong();
+        private final ThreadPoolExecutor workers = new ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(128), runnable -> {
+                    Thread thread = new Thread(runnable, "Geyser NetEase UOA");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        UoaWriter(JedisPool pool, Consumer<String> warnLogger) {
+            this.pool = pool;
+            this.warnLogger = warnLogger;
+            workers.allowCoreThreadTimeOut(true);
+        }
+
+        void cacheUoa(UUID uuid, String endpoint, String ip) {
+            try {
+                workers.execute(() -> {
+                    if (workers.isShutdown()) {
+                        return;
+                    }
+                    String key = "UoaIp:" + uuid;
+                    try (Jedis jedis = pool.getResource()) {
+                        jedis.select(12);
+                        try (var tx = jedis.multi()) {
+                            tx.hset(key, endpoint, ip);
+                            tx.expire(key, 86400);
+                            tx.exec();
+                        } finally {
+                            jedis.select(0);
+                        }
+                    } catch (RuntimeException failure) {
+                        warn("UOA Redis 写入失败", failure);
+                    }
+                });
+            } catch (RejectedExecutionException busy) {
+                warn("UOA Redis 队列已满", busy);
+            }
+        }
+
+        private void warn(String message, Throwable failure) {
+            long now = System.currentTimeMillis();
+            long next = nextWarning.get();
+            if (!workers.isShutdown() && now >= next && nextWarning.compareAndSet(next, now + 30_000)) {
+                Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                warnLogger.accept(message + "（"
+                        + cause.getClass().getSimpleName() + "）");
+            }
+        }
+
+        @Override
+        public void close() {
+            workers.shutdownNow();
+        }
+    }
+
+    public void cacheUoa(UUID uuid, String endpoint, String ip) {
+        UoaWriter writer = uoaWriter;
+        if (writer != null) {
+            writer.cacheUoa(uuid, endpoint, ip);
+        }
+    }
+
     private void closeRedis() {
+        UoaWriter writer = uoaWriter;
+        uoaWriter = null;
+        if (writer != null) {
+            writer.close();
+        }
         JedisPool pool = this.jedisPool;
         this.jedisPool = null;
         if (pool != null) {
