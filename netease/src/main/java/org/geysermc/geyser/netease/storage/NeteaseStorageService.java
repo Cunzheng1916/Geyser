@@ -117,6 +117,13 @@ public final class NeteaseStorageService {
         return lookup == null ? CompletableFuture.completedFuture("") : lookup.get(playerUuid);
     }
 
+    public void cacheUoa(UUID uuid, String endpoint, String ip) {
+        RedisLookup lookup = redis;
+        if (lookup != null) {
+            lookup.cacheUoa(uuid, endpoint, ip);
+        }
+    }
+
     public Map<Integer, String> getOptionalPacks() {
         return optionalPacks;
     }
@@ -178,15 +185,44 @@ public final class NeteaseStorageService {
             }
         }
 
+        void cacheUoa(UUID uuid, String endpoint, String ip) {
+            try {
+                workers.execute(() -> {
+                    if (workers.isShutdown()) {
+                        return;
+                    }
+                    String key = "UoaIp:" + uuid;
+                    try (Jedis jedis = pool.getResource()) {
+                        jedis.select(12);
+                        try (var tx = jedis.multi()) {
+                            tx.hset(key, endpoint, ip);
+                            tx.expire(key, 86400);
+                            tx.exec();
+                        } finally {
+                            jedis.select(0);
+                        }
+                    } catch (RuntimeException failure) {
+                        warn("UOA Redis 写入失败", failure);
+                    }
+                });
+            } catch (RejectedExecutionException busy) {
+                warn("UOA Redis 队列已满", busy);
+            }
+        }
+
         private String fallback(Throwable failure) {
+            warn("自选资源包 Redis 查询失败，跳过自选包并继续登录", failure);
+            return "";
+        }
+
+        private void warn(String message, Throwable failure) {
             long now = System.currentTimeMillis();
             long next = nextWarning.get();
             if (!workers.isShutdown() && now >= next && nextWarning.compareAndSet(next, now + 30_000)) {
                 Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                warnLogger.accept("自选资源包 Redis 查询失败，跳过自选包并继续登录（"
+                warnLogger.accept(message + "（"
                         + cause.getClass().getSimpleName() + "）");
             }
-            return "";
         }
 
         @Override

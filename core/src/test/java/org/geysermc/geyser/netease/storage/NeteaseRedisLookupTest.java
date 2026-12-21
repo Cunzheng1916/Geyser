@@ -98,4 +98,22 @@ class NeteaseRedisLookupTest {
             release.countDown();
         }
     }
+    @Test
+    void storesRealIpAndResetsDatabase() {
+        Jedis jedis = mock(Jedis.class);
+        var tx = mock(redis.clients.jedis.Transaction.class);
+        when(pool.getResource()).thenReturn(jedis);
+        when(jedis.multi()).thenReturn(tx);
+        try (RedisLookup lookup = new RedisLookup(pool, message -> fail(message))) {
+            lookup.cacheUoa(uuid, "10.0.0.1:41000", "192.0.2.1");
+            verify(jedis, timeout(2000)).close();
+            var order = inOrder(jedis, tx);
+            order.verify(jedis).select(12);
+            order.verify(tx).hset("UoaIp:" + uuid, "10.0.0.1:41000", "192.0.2.1");
+            order.verify(tx).expire("UoaIp:" + uuid, 86400);
+            order.verify(tx).exec();
+            order.verify(jedis).select(0);
+            order.verify(jedis).close();
+        }
+    }
 }
